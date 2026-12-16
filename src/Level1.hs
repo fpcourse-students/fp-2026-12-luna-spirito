@@ -25,8 +25,7 @@ checkpoint = do
   modify (+ 10)
 
 prediction :: (Either String (), Int)
-prediction = todo "prediction"
-
+prediction = (Left "stop", 2)
 
 -- 1.2. Сумма дерева с ограничением.
 --
@@ -51,15 +50,20 @@ data TooBigTreeError = TooBigTreeError
 data Tree a = Leaf | Node (Tree a) a (Tree a)
   deriving (Eq, Show)
 
-sumTree :: Monad m => Int -> Tree Integer -> m Integer
-sumTree = todo "sumTree"
+sumTree :: (MonadError TooBigTreeError m, MonadState Int m) => Int -> Tree Integer -> m Integer
+sumTree limit tree = do
+  modify (+ 1)
+  curr <- get
+  when (curr >= limit+1) $ throwError TooBigTreeError
+  case tree of
+    Leaf -> pure 0
+    Node l x r -> (+x) <$> ((+) <$> sumTree limit l <*> sumTree limit r)
 
 sumTreeDelimited :: Int -> Tree Integer -> (Either TooBigTreeError Integer, Int)
 sumTreeDelimited limit tree = run (sumTree limit tree)
   where
     run :: ExceptT TooBigTreeError (State Int) a -> (Either TooBigTreeError a, Int)
-    run = todo "запуск обхода"
-
+    run = (`runState` 0) . runExceptT
 
 -- 1.3. Слой ошибок.
 --
@@ -83,14 +87,14 @@ instance Monad m => Applicative (EitherT e m) where
   (<*>) = ap
 
 instance Monad m => Monad (EitherT e m) where
-  (>>=) = todo "EitherT.>>="
+  a >>= f = EitherT $ runEitherT a >>= either (pure . Left) (runEitherT . f)
 
-todoImpl ''MonadTrans ''EitherT
+instance MonadTrans (EitherT e) where
+  lift = EitherT . fmap Right
 
 instance Monad m => MonadError e (EitherT e m) where
-  throwError = todo "throwError"
-  catchError = todo "catchError"
-
+  throwError = EitherT . pure . Left
+  act `catchError` catch = EitherT $ runEitherT act >>= either (runEitherT . catch) (pure . Right)
 
 -- 1.4. Калькулятор.
 --
@@ -107,9 +111,9 @@ instance Monad m => MonadError e (EitherT e m) where
 
 mainCalc :: IO (Either String Int)
 mainCalc = runEitherT do
-  args <- todo "чтение аргументов" getArgs
+  args <- lift $ getArgs
   (n, divisors) <- readOperands args
-  todo "деление и обработка ошибки" n divisors
+  (foldM safeDiv n divisors) `catchError` (throwError . ("Eval error: "<>))
 
 readOperands :: MonadError String m => [String] -> m (Int, [Int])
 readOperands = \case
