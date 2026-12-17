@@ -41,7 +41,8 @@ create target = executeAction_ $ query
     withoutInlineKey attr = attr { attrProps = (attrProps attr) { attrIsPK = False } }
 
 drop :: Schema carrier -> SqlAction ()
-drop = todo ("drop" :: String)
+drop target = executeAction_ $ query
+  [ "DROP TABLE IF EXISTS ", toSql $ schemaTableName target ]
 
 insert :: forall carrier . ToSchema carrier => carrier -> SqlAction Int64
 insert value = do
@@ -79,7 +80,31 @@ findOne = find >=> \case
   result:_ -> pure result
 
 update :: forall row. ToSchema row => row -> SqlAction ()
-update = todo ("update" :: String)
+update value = do
+  let Schema {..} = schema :: Schema row
+  let row = Sql.toRow value
+  let (pkInfos, pkFields) = zipFilter pk schemaAttrs row
+  let (infos, fields) = zipFilter (not . pk) schemaAttrs row
+  flip executeAction (fields <> pkFields) $ query
+    [ "UPDATE "
+    , toSql schemaTableName
+    , " SET "
+    , T.intercalate ", " $ map (\i -> toSql (attrName i) <> " = ?") infos
+    , " WHERE "
+    , T.intercalate " AND " $ map (\i -> toSql (attrName i) <> " = ?") pkInfos
+   ]
+  where
+    pk = attrIsPK . attrProps
+
 
 delete :: Schema row -> [QueryParamExpr] -> SqlAction ()
-delete = todo ("delete" :: String)
+delete schema params = do
+  let Schema {..} = schema
+  flip executeAction (map toField params) $ query
+    [ "DELETE FROM "
+    , toSql schemaTableName
+    , mUnless (null params) " WHERE "
+    , T.intercalate " AND " $ map toSql params
+    ]
+  where
+    toField = onQueryParamValue Sql.toField . queryValue
