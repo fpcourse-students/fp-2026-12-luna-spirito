@@ -71,4 +71,4 @@ unique :: AttrProps -> AttrProps
 unique x = x { attrIsUnique = True }
 
 nullable :: AttrProps -> AttrProps
-nullable = todo ("nullable" :: String)
+nullable x = x { attrIsNullable = True }
